@@ -1,0 +1,21 @@
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+target/
+__pycache__/
+*.pyc
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 环境变量与密钥
+.env
+.env.local
+
+# 压缩包（提交包另行打包，不放仓库）
+*.zip
+*.7z
