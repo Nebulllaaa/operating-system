@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RR 时间片轮转 —— 就绪队列轨迹与两个时间片对比（成员三）</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: "Microsoft YaHei", system-ui, sans-serif; margin: 24px; background: #f5f6f8; color: #222; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #666; font-size: 13px; margin-bottom: 16px; }
+  .card { background: #fff; border: 1px solid #e3e5e8; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; border-left: 4px solid #4a7dff; padding-left: 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #e3e5e8; padding: 6px 8px; text-align: center; font-size: 13px; }
+  th { background: #f0f2f5; font-weight: 600; }
+  input[type=number] { width: 72px; padding: 4px 6px; border: 1px solid #ccc; border-radius: 5px; }
+  button { padding: 6px 14px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; }
+  button.primary { background: #4a7dff; border-color: #4a7dff; color: #fff; }
+  button:hover { filter: brightness(0.96); }
+  .row-actions button { margin-left: 4px; }
+  .gantt { display: flex; flex-wrap: wrap; gap: 1px; margin: 8px 0 2px; font-size: 11px; }
+  .gantt .cell { min-width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; color: #fff; border-radius: 3px; font-weight: 600; }
+  .gantt .idle { background: #d8dbe0; color: #666; }
+  .gantt-label { font-size: 12px; color: #555; margin-bottom: 2px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .muted { color: #888; font-size: 12px; }
+  .tag { display: inline-block; background: #eef1ff; color: #4a7dff; border-radius: 4px; padding: 1px 6px; font-size: 11px; margin-right: 4px; }
+  .note { background: #fff8e1; border: 1px solid #f0e0a0; border-radius: 8px; padding: 10px 14px; font-size: 13px; line-height: 1.7; }
+  code { background: #f0f2f5; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<h1>RR 时间片轮转 —— 就绪队列轨迹 &amp; 两个时间片对比</h1>
+<div class="sub">成员三负责部分 · 引擎见 <code>rr_engine.js</code>（已按全组约定的平局/事件顺序实现，可用 <code>node self_test.js</code> 手算核对）</div>
+
+<div class="card">
+  <h2>① 输入进程表（3–6 个进程）</h2>
+  <div style="margin-bottom:8px">
+    <button class="primary" onclick="loadCase(1)">案例1·任务同时到达</button>
+    <button class="primary" onclick="loadCase(2)">案例2·长短任务混合</button>
+    <button class="primary" onclick="loadCase(3)">案例3·任务错时到达</button>
+    <button onclick="addRow()">＋ 加一行</button>
+    <button onclick="resetInput()">重置</button>
+    <button onclick="saveState()">保存</button>
+  </div>
+  <table id="inputTable">
+    <thead><tr><th>进程</th><th>到达时间 arrival</th><th>执行时长 burst</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div style="margin-top:12px">
+    时间片 q₁ <input type="number" id="q1" min="1" step="1" value="2">
+    &nbsp;&nbsp;时间片 q₂ <input type="number" id="q2" min="1" step="1" value="4">
+    &nbsp;&nbsp;<button class="primary" onclick="run()">运行并对比</button>
+    <label style="margin-left:12px;font-size:13px"><input type="checkbox" id="showFCFSSJF" checked> 同时列出 FCFS/SJF 供交叉核对</label>
+  </div>
+</div>
+
+<div class="card" id="resultCard" style="display:none">
+  <h2>② 时间轨迹（甘特图）· 两个时间片并排</h2>
+  <div class="grid">
+    <div>
+      <div class="gantt-label">时间片 q₁ = <span id="q1label"></span>　（切换次数 <span id="sw1"></span>）</div>
+      <div class="gantt" id="gantt1"></div>
+    </div>
+    <div>
+      <div class="gantt-label">时间片 q₂ = <span id="q2label"></span>　（切换次数 <span id="sw2"></span>）</div>
+      <div class="gantt" id="gantt2"></div>
+    </div>
+  </div>
+
+  <h2 style="margin-top:20px">③ 就绪队列轨迹（逐时刻）</h2>
+  <div class="grid">
+    <div id="trace1"></div>
+    <div id="trace2"></div>
+  </div>
+
+  <h2 style="margin-top:20px">④ 逐进程指标 &amp; 汇总对比</h2>
+  <div id="metrics"></div>
+
+  <div id="fs" style="margin-top:12px"></div>
+
+  <h2 style="margin-top:20px">⑤ 结论（时间片变化的影响）</h2>
+  <div class="note" id="conclusion"></div>
+</div>
+
+<script src="rr_engine.js"></script>
+<script>
+'use strict';
+
+const PALETTE = ['#4a7dff','#ff7043','#2ecc71','#9b59b6','#f39c12','#1abc9c','#e74c3c','#3498db'];
+function color(pid) { return PALETTE[(pid - 1) % PALETTE.length]; }
+
+const CASES = {
+  1: { name: '任务同时到达', procs: [
+    { id: 1, arrival: 0, burst: 5 },
+    { id: 2, arrival: 0, burst: 3 },
+    { id: 3, arrival: 0, burst: 2 },
+    { id: 4, arrival: 0, burst: 4 },
+  ]},
+  2: { name: '长短任务混合', procs: [
+    { id: 1, arrival: 0, burst: 9 },
+    { id: 2, arrival: 1, burst: 2 },
+    { id: 3, arrival: 2, burst: 2 },
+    { id: 4, arrival: 3, burst: 1 },
+  ]},
+  3: { name: '任务错时到达', procs: [
+    { id: 1, arrival: 0, burst: 6 },
+    { id: 2, arrival: 3, burst: 3 },
+    { id: 3, arrival: 5, burst: 2 },
+    { id: 4, arrival: 7, burst: 4 },
+  ]},
+};
+
+function addRow(data) {
+  const tbody = document.querySelector('#inputTable tbody');
+  const tr = document.createElement('tr');
+  const d = data || { id: tbody.children.length + 1, arrival: 0, burst: 1 };
+  tr.innerHTML =
+    '<td>P<input type="number" class="pid" min="1" step="1" value="' + d.id + '" style="width:50px"></td>' +
+    '<td><input type="number" class="arr" min="0" step="1" value="' + d.arrival + '"></td>' +
+    '<td><input type="number" class="bur" min="1" step="1" value="' + d.burst + '"></td>' +
+    '<td class="row-actions"><button onclick="this.closest(\'tr\').remove()">删除</button></td>';
+  tbody.appendChild(tr);
+}
+
+function resetInput() {
+  document.querySelector('#inputTable tbody').innerHTML = '';
+  addRow({ id: 1, arrival: 0, burst: 5 });
+  addRow({ id: 2, arrival: 1, burst: 3 });
+  addRow({ id: 3, arrival: 2, burst: 2 });
+  document.getElementById('q1').value = 2;
+  document.getElementById('q2').value = 4;
+  document.getElementById('resultCard').style.display = 'none';
+}
+
+function loadCase(n) {
+  const c = CASES[n];
+  const tbody = document.querySelector('#inputTable tbody');
+  tbody.innerHTML = '';
+  c.procs.forEach((p) => addRow(p));
+  document.getElementById('resultCard').style.display = 'none';
+}
+
+function getProcesses() {
+  const rows = [...document.querySelectorAll('#inputTable tbody tr')];
+  const procs = rows.map((tr) => ({
+    id: parseInt(tr.querySelector('.pid').value, 10),
+    arrival: parseInt(tr.querySelector('.arr').value, 10),
+    burst: parseInt(tr.querySelector('.bur').value, 10),
+  }));
+  if (procs.some((p) => !Number.isInteger(p.id) || !Number.isInteger(p.arrival) || !Number.isInteger(p.burst) || p.burst < 1)) {
+    throw new Error('到达时间需为非负整数，执行时长需为正整数');
+  }
+  return procs;
+}
+
+function contextSwitches(gantt) {
+  let sw = 0;
+  for (let i = 1; i < gantt.length; i++) {
+    if (gantt[i].pid !== gantt[i - 1].pid && gantt[i].pid !== -1) sw++;
+  }
+  return sw;
+}
+
+function renderGantt(el, gantt) {
+  el.innerHTML = '';
+  for (const g of gantt) {
+    const c = document.createElement('div');
+    c.className = 'cell' + (g.pid === -1 ? ' idle' : '');
+    if (g.pid === -1) c.textContent = '–';
+    else { c.textContent = 'P' + g.pid; c.style.background = color(g.pid); }
+    el.appendChild(c);
+  }
+}
+
+function renderTrace(el, trace) {
+  let html = '<table><thead><tr><th>t</th><th>到达</th><th>到期</th><th>运行</th><th>就绪队列（队首→队尾）</th></tr></thead><tbody>';
+  for (const tr of trace) {
+    html += '<tr><td>' + tr.time + '</td>' +
+      '<td>' + (tr.arrived.length ? tr.arrived.map((i) => 'P' + i).join(' ') : '—') + '</td>' +
+      '<td>' + (tr.expired.length ? tr.expired.map((i) => 'P' + i).join(' ') : '—') + '</td>' +
+      '<td>' + (tr.runningPid === null ? '<span class="muted">空闲</span>' : '<b>P' + tr.runningPid + '</b>') + '</td>' +
+      '<td>' + (tr.ready.length ? tr.ready.map((i) => 'P' + i).join(' → ') : '∅') + '</td></tr>';
+  }
+  html += '</tbody></table>';
+  el.innerHTML = '<div class="gantt-label">就绪队列轨迹（时间片 ' + trace.quantum + '）</div>' + html;
+}
+
+function metricsTable(res) {
+  let html = '<table><thead><tr><th>进程</th><th>到达</th><th>时长</th><th>首次运行</th><th>完成</th><th>响应</th><th>周转</th><th>等待</th></tr></thead><tbody>';
+  for (const r of res.metrics.rows) {
+    html += '<tr><td>P' + r.id + '</td><td>' + r.arrival + '</td><td>' + r.burst + '</td><td>' + r.firstRun + '</td><td>' + r.finish +
+      '</td><td>' + r.response + '</td><td>' + r.turnaround + '</td><td>' + r.waiting + '</td></tr>';
+  }
+  html += '</tbody></table>';
+  return html;
+}
+
+function run() {
+  let procs;
+  try { procs = getProcesses(); } catch (e) { alert(e.message); return; }
+  const q1 = parseInt(document.getElementById('q1').value, 10);
+  const q2 = parseInt(document.getElementById('q2').value, 10);
+  if (q1 < 1 || q2 < 1) { alert('时间片需为正整数'); return; }
+
+  const r1 = Scheduler.simulateRR(procs, q1);
+  const r2 = Scheduler.simulateRR(procs, q2);
+  r1.trace.quantum = q1;
+  r2.trace.quantum = q2;
+
+  document.getElementById('q1label').textContent = q1;
+  document.getElementById('q2label').textContent = q2;
+  document.getElementById('sw1').textContent = contextSwitches(r1.gantt);
+  document.getElementById('sw2').textContent = contextSwitches(r2.gantt);
+
+  renderGantt(document.getElementById('gantt1'), r1.gantt);
+  renderGantt(document.getElementById('gantt2'), r2.gantt);
+  renderTrace(document.getElementById('trace1'), r1.trace);
+  renderTrace(document.getElementById('trace2'), r2.trace);
+
+  // 逐进程指标 + 汇总对比
+  let html = '<div class="grid"><div>' +
+    '<div class="gantt-label">时间片 q₁ = ' + q1 + '</div>' + metricsTable(r1) +
+    '<div class="muted" style="margin-top:4px">平均响应 ' + r1.metrics.avgResponse.toFixed(2) +
+    ' · 平均周转 ' + r1.metrics.avgTurnaround.toFixed(2) +
+    ' · 平均等待 ' + r1.metrics.avgWaiting.toFixed(2) +
+    ' · 最大等待 ' + r1.metrics.maxWaiting +
+    ' · 完成时间 ' + r1.metrics.makespan + '</div></div>' +
+    '<div><div class="gantt-label">时间片 q₂ = ' + q2 + '</div>' + metricsTable(r2) +
+    '<div class="muted" style="margin-top:4px">平均响应 ' + r2.metrics.avgResponse.toFixed(2) +
+    ' · 平均周转 ' + r2.metrics.avgTurnaround.toFixed(2) +
+    ' · 平均等待 ' + r2.metrics.avgWaiting.toFixed(2) +
+    ' · 最大等待 ' + r2.metrics.maxWaiting +
+    ' · 完成时间 ' + r2.metrics.makespan + '</div></div></div>';
+  document.getElementById('metrics').innerHTML = html;
+
+  // 可选：FCFS/SJF 交叉核对
+  const fsEl = document.getElementById('fs');
+  if (document.getElementById('showFCFSSJF').checked) {
+    const f = Scheduler.simulateFCFS(procs);
+    const s = Scheduler.simulateSJF(procs);
+    fsEl.innerHTML = '<div class="grid"><div><div class="gantt-label">FCFS（参照·成员二）</div>' + metricsTable(f) +
+      '<div class="gantt" style="margin-top:4px"></div></div>' +
+      '<div><div class="gantt-label">SJF（参照·成员二）</div>' + metricsTable(s) +
+      '<div class="gantt" style="margin-top:4px"></div></div></div>';
+    renderGantt(fsEl.querySelectorAll('.gantt')[0], f.gantt);
+    renderGantt(fsEl.querySelectorAll('.gantt')[1], s.gantt);
+  } else {
+    fsEl.innerHTML = '';
+  }
+
+  // 结论
+  const m1 = r1.metrics, m2 = r2.metrics;
+  const resp = m1.avgResponse < m2.avgResponse ? '下降（首次响应更快）' : (m1.avgResponse > m2.avgResponse ? '上升（首次响应更慢）' : '不变');
+  const turn = m1.avgTurnaround < m2.avgTurnaround ? '下降（周转更短）' : (m1.avgTurnaround > m2.avgTurnaround ? '上升（周转更长）' : '不变');
+  const sw1 = contextSwitches(r1.gantt), sw2 = contextSwitches(r2.gantt);
+  document.getElementById('conclusion').innerHTML =
+    '当时间片从 <b>' + q1 + '</b> 变为 <b>' + q2 + '</b>：' +
+    '<br>· 平均首次响应时间 ' + resp + '（' + m1.avgResponse.toFixed(2) + ' → ' + m2.avgResponse.toFixed(2) + '）。' +
+    '<b>时间片越小，进程越早拿到 CPU，首次响应越快</b>。' +
+    '<br>· 平均周转时间 ' + turn + '（' + m1.avgTurnaround.toFixed(2) + ' → ' + m2.avgTurnaround.toFixed(2) + '）。' +
+    '<b>时间片越大，切换越少，周转通常越短</b>（本例切换次数 ' + sw1 + ' → ' + sw2 + '）。' +
+    '<br>· 注意：这是“平均”层面的趋势，<b>不等于每个进程都变好</b>——请对照上表逐进程看：' +
+    '时间片变小时，短进程的完成时间往往提前，但长进程被切成更多段、完成时间推迟；' +
+    '时间片变大时则相反。一个指标改善可能以另一个指标变差为代价（这正是成员四要检验的研究问题）。';
+
+  document.getElementById('resultCard').style.display = 'block';
+
+  // 保存结果供后续查看
+  window.__lastResult = { procs, q1, q2, r1, r2 };
+}
+
+function saveState() {
+  const state = { procs: getProcesses(), q1: document.getElementById('q1').value, q2: document.getElementById('q2').value, result: window.__lastResult || null };
+  localStorage.setItem('rr_demo_state', JSON.stringify(state));
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'rr_demo_state.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// 初始化：载入默认案例 1
+loadCase(1);
+</script>
+</body>
+</html>
