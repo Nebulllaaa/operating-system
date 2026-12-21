@@ -1,0 +1,10 @@
+# 反例扫描 counterexample_scan.js 原始输出
+命令：node counterexample_scan.js
+范围：4 进程，到达 0~6，时长 1~6
+环境：Node.js；执行日期：2026-12-17
+
+扫描范围：4 进程，到达 0~6，时长 1~6，共 3,111,696 组
+1) SJF 平均等待严格差于 FCFS 的组数：0
+2) SJF 平均更好、但至少一个进程等待变长的组数：2,084,392（占比 66.99%）
+3) 平均相同、但仍有进程等待变长的组数：0
+平均好但个别变差的样本：{"procs":[{"id":1,"arrival":0,"burst":1},{"id":2,"arrival":0,"burst":1},{"id":3,"arrival":0,"burst":2},{"id":4,"arrival":0,"burst":1}],"fcfs":[0,1,2,4],"sjf":[0,1,3,2],"avgF":1.75,"avgS":1.5}

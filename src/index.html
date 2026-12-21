@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>进程调度策略比较与验证 · 题目一</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234a7dff'/%3E%3Crect x='5' y='19' width='6' height='8' fill='%23fff'/%3E%3Crect x='13' y='12' width='6' height='15' fill='%23fff' opacity='.9'/%3E%3Crect x='21' y='6' width='6' height='21' fill='%23fff' opacity='.8'/%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: "Microsoft YaHei", system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #222; font-size: 14px; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 20px 16px 40px; }
+
+  header h1 { font-size: 21px; margin: 0 0 4px; }
+  header .sub { color: #666; font-size: 13px; margin-bottom: 6px; }
+  .badges { margin-bottom: 14px; }
+  .badge { display: inline-block; background: #eef1ff; color: #4a7dff; border-radius: 4px; padding: 1px 8px; font-size: 11px; margin-right: 6px; }
+
+  .card { background: #fff; border: 1px solid #e3e5e8; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; border-left: 4px solid #4a7dff; padding-left: 8px; }
+  .card h3 { font-size: 14px; margin: 16px 0 8px; }
+
+  table { border-collapse: collapse; width: 100%; }
+  th, td { border: 1px solid #e3e5e8; padding: 5px 8px; text-align: center; font-size: 13px; }
+  th { background: #f0f2f5; font-weight: 600; }
+  td.left { text-align: left; }
+
+  input[type=number] { width: 72px; padding: 4px 6px; border: 1px solid #ccc; border-radius: 5px; font-size: 13px; }
+  input[type=number].narrow { width: 52px; }
+  .btn { padding: 6px 14px; border: 1px solid #ccc; border-radius: 6px; background: #fff; cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; gap: 5px; }
+  .btn.primary { background: #4a7dff; border-color: #4a7dff; color: #fff; }
+  .btn:hover { filter: brightness(0.96); }
+  .btn svg { flex: none; }
+  .row-actions button { margin-left: 4px; }
+
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; align-items: center; }
+  .pillbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .pill { border: 1px solid #d5d9e0; background: #fff; border-radius: 999px; padding: 5px 14px; font-size: 13px; cursor: pointer; color: #444; display: inline-flex; align-items: center; gap: 6px; }
+  .pill.active { background: #4a7dff; border-color: #4a7dff; color: #fff; }
+  .pill:hover:not(.active) { border-color: #4a7dff; color: #4a7dff; }
+
+  .gantt-wrap { overflow-x: auto; padding-bottom: 2px; }
+  .g-row { display: flex; }
+  .g-cell { flex: 1 1 0; min-width: 24px; height: 26px; display: flex; align-items: center; justify-content: center; color: #fff; border-radius: 3px; font-weight: 600; font-size: 11px; margin-right: 1px; }
+  .g-cell.idle { background: #d8dbe0; color: #666; border: 1px dashed #b9bec6; }
+  .ruler { display: flex; margin-top: 3px; }
+  .rcell { flex: 1 1 0; min-width: 24px; margin-right: 1px; border-left: 1px solid #d5d9e0; font-size: 10px; color: #9aa0a6; text-align: left; padding-left: 2px; height: 14px; }
+  .gantt-label { font-size: 12px; color: #555; margin: 6px 0 2px; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+  .chip { background: #f0f2f5; border-radius: 6px; padding: 4px 10px; font-size: 12px; color: #333; }
+  .chip b { color: #4a7dff; }
+
+  .trace-wrap { max-height: 260px; overflow: auto; border: 1px solid #e3e5e8; border-radius: 6px; }
+  .trace-wrap table { margin: 0; }
+  .trace-wrap th { position: sticky; top: 0; }
+
+  .note { background: #fff8e1; border: 1px solid #f0e0a0; border-radius: 8px; padding: 10px 14px; font-size: 13px; line-height: 1.8; }
+  .info-note { background: #eef4ff; border: 1px solid #c4d4f5; border-radius: 8px; padding: 10px 14px; font-size: 13px; line-height: 1.8; }
+  .warnbox { background: #fdeeee; border: 1px solid #f2c6c6; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-top: 8px; }
+  .stalebar { display: none; background: #fff3cd; border: 1px solid #f0e0a0; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 10px; }
+  .stalebar.show { display: block; }
+
+  td.best { background: #e8f7ee; color: #1a7f4b; font-weight: 600; }
+  td.worst { background: #fdeee6; color: #c2571c; font-weight: 600; }
+  td.flash { animation: flashbg 1.1s ease 2; }
+  @keyframes flashbg { 0%,100% { background: transparent; } 50% { background: #ffe9a8; } }
+
+  .concl-item { border: 1px solid #e3e5e8; border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; font-size: 13px; line-height: 1.8; }
+  .concl-item .cno { color: #4a7dff; font-weight: 600; margin-right: 6px; }
+  .concl-actions { margin-top: 6px; }
+  .concl-actions a { color: #4a7dff; font-size: 12px; cursor: pointer; text-decoration: none; margin-right: 14px; }
+  .concl-actions a:hover { text-decoration: underline; }
+  .concl-actions .copylink { color: #666; }
+
+  pre.ev { background: #f7f8fa; border: 1px solid #e3e5e8; border-radius: 8px; padding: 12px; font-size: 12px; line-height: 1.7; overflow: auto; max-height: 300px; white-space: pre; }
+
+  .muted { color: #888; font-size: 12px; }
+  footer { color: #999; font-size: 12px; line-height: 1.9; margin-top: 8px; }
+
+  /* 毛玻璃弹窗 */
+  .modal { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(240,243,248,0.45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 50; }
+  .modal.hidden { display: none; }
+  .modal-card { background: rgba(255,255,255,0.94); border: 1px solid #e3e5e8; border-radius: 12px; box-shadow: 0 10px 40px rgba(40,60,100,0.18); padding: 18px; width: min(720px, 92vw); }
+  .modal-card h3 { margin: 0 0 10px; font-size: 15px; border-left: 4px solid #4a7dff; padding-left: 8px; }
+  .modal-actions { display: flex; gap: 10px; margin-top: 12px; }
+
+  #toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(12px); background: rgba(35,42,54,0.92); color: #fff; padding: 8px 18px; border-radius: 999px; font-size: 13px; opacity: 0; pointer-events: none; transition: all 0.25s; z-index: 60; }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  .legend { font-size: 12px; color: #666; margin: 4px 0 10px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; margin-right: 3px; }
+  svg.ic { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>进程调度策略的比较与验证</h1>
+  <div class="sub">题目一 · FCFS / 非抢占 SJF / 时间片轮转 RR —— 同一输入下的时间轨迹、逐进程指标与结论证据</div>
+  <div class="badges">
+    <span class="badge">单 CPU · 离散时间</span>
+    <span class="badge">每格 = 1 个时间单位</span>
+    <span class="badge">无 I/O 与切换开销</span>
+    <span class="badge">到达不打断运行 · RR 仅时间片到期抢占</span>
+  </div>
+</header>
+
+<!-- ============ ① 输入与运行 ============ -->
+<section class="card">
+  <h2>① 输入与运行</h2>
+  <div class="toolbar">
+    <button class="btn primary" onclick="loadCase(1)">案例1 · 任务同时到达</button>
+    <button class="btn primary" onclick="loadCase(2)">案例2 · 长短任务混合</button>
+    <button class="btn primary" onclick="loadCase(3)">案例3 · 任务错时到达</button>
+    <button class="btn primary" onclick="loadCase(4)">案例4 · 手算核对案例</button>
+    <span style="width:10px"></span>
+    <button class="btn" onclick="addRow()">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>加一行</button>
+    <button class="btn" onclick="resetInput()">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>重置</button>
+    <button class="btn" onclick="saveState()">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>保存（输入+结果）</button>
+  </div>
+  <table id="inputTable">
+    <thead><tr><th>进程</th><th>到达时间 arrival</th><th>执行时长 burst</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <div style="margin-top:12px; display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
+    <label>RR 时间片 q₁ <input type="number" id="q1" min="1" step="1" value="2" class="narrow"></label>
+    <label>RR 时间片 q₂ <input type="number" id="q2" min="1" step="1" value="4" class="narrow"></label>
+    <button class="btn primary" onclick="run()">
+      <svg class="ic" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>运行</button>
+    <span class="muted">口径：响应 = 首次运行 − 到达；周转 = 完成 − 到达；等待 = 周转 − 执行时长</span>
+  </div>
+  <div id="inputMsg"></div>
+  <div class="muted" style="margin-top:8px">
+    FCFS/SJF 与 RR 按统一口径实现；四类内置负载均经交叉核对确认，案例4 为手算核对案例（q₂=3）。平局与事件顺序约定如下：
+    同时到达按编号升序；SJF 平局先到先服务、再按编号；RR 到期与到达同为“时刻 t 入队”、按编号合并接队尾。
+  </div>
+</section>
+
+<!-- ============ ② 结果区：三个视图 ============ -->
+<section class="card">
+  <div class="pillbar">
+    <button class="pill active" id="tabBtn1" onclick="switchTab(1)">
+      <svg class="ic" viewBox="0 0 24 24"><path d="M12 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>调参运行</button>
+    <button class="pill" id="tabBtn2" onclick="switchTab(2)">
+      <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/></svg>逐进程对照</button>
+    <button class="pill" id="tabBtn3" onclick="switchTab(3)">
+      <svg class="ic" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>结论与证据</button>
+  </div>
+
+  <div class="stalebar" id="staleBar">输入或参数已修改 —— 当前显示的仍是<b>上次运行</b>的结果，点击「运行」更新。</div>
+
+  <!-- Tab 1：调参运行 -->
+  <div id="tab1">
+    <div class="pillbar" id="algoPills"></div>
+    <div id="runResult"></div>
+  </div>
+
+  <!-- Tab 2：逐进程对照 -->
+  <div id="tab2" style="display:none">
+    <div class="pillbar" id="metricPills"></div>
+    <div id="matrixArea"></div>
+    <h3>算法汇总对比（同一输入）</h3>
+    <div id="summaryArea"></div>
+    <h3>自动发现</h3>
+    <div id="autoNotes"></div>
+  </div>
+
+  <!-- Tab 3：结论与证据 -->
+  <div id="tab3" style="display:none">
+    <h3>结论（由当前输入自动生成，逐条可核验）</h3>
+    <div id="conclArea"></div>
+    <h3>边界与局限</h3>
+    <div class="note" id="boundsArea">
+      B1 <b>有限案例不能证明普遍最优</b>：以上结论仅针对当前输入成立；更换负载（长短比例、到达顺序）后排序可能反转。这正是现场验收要说明的一点。<br>
+      B2 <b>指标口径与模型简化</b>：响应=首次运行−到达；周转=完成−到达；等待=周转−执行时长。单 CPU 离散时间，不含 I/O 与切换开销；到达不打断当前运行（RR 仅时间片到期抢占）。<br>
+      B3 <b>证据可复现</b>：本页结果由输入 + 两套引擎（fcfs_sjf_engine.js、rr_engine.js，2000 例随机对拍一致）+ 平局约定完全确定，可随时复现；人工甘特图与逐项核对表见小组报告。
+    </div>
+    <h3>证据文本（可复制进小组报告）</h3>
+    <pre class="ev" id="evidenceBox"></pre>
+    <div class="toolbar" style="margin-top:10px">
+      <button class="btn primary" onclick="openExport()">
+        <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>导出证据 JSON</button>
+      <button class="btn" onclick="copyEvidenceText()">
+        <svg class="ic" viewBox="0 0 24 24"><rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>复制证据文本</button>
+    </div>
+  </div>
+</section>
+
+<footer>
+  调度引擎：FCFS/SJF —— <code>fcfs_sjf_engine.js</code>（含决策轨迹与输入校验）；RR —— <code>rr_engine.js</code>（时间片处理与就绪队列轨迹）。两套引擎经 2000 例随机对拍一致。<br>
+  页面提供逐进程对照、结论与证据链接；四类内置负载均经交叉核对确认，案例4 为手算核对案例。
+  现场验收玩法：改一个到达时间或时间片 → 先预测执行次序与指标变化 → 运行 → 在「与上次运行对比」中核对。
+</footer>
+
+</div>
+
+<!-- 导出弹窗（毛玻璃） -->
+<div class="modal hidden" id="exportModal">
+  <div class="modal-card">
+    <h3>导出实验证据</h3>
+    <pre class="ev" id="exportPreview" style="max-height:320px"></pre>
+    <div class="modal-actions">
+      <button class="btn primary" onclick="downloadExport()">下载 .json</button>
+      <button class="btn" onclick="copyExport()">复制 JSON</button>
+      <button class="btn" onclick="closeModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="rr_engine.js"></script>
+<script src="fcfs_sjf_engine.js"></script>
+<script>
+'use strict';
+/* 成员二正式实现（fcfs_sjf_engine.js）覆盖成员三引擎里的 FCFS/SJF 参照实现；
+   RR 仍由成员三引擎负责。输出结构同口径，页面其余部分零改动。 */
+if (typeof FcfsSjf !== 'undefined') {
+  Scheduler.simulateFCFS = FcfsSjf.simulateFCFS;
+  Scheduler.simulateSJF = FcfsSjf.simulateSJF;
+}
+</script>
+<script>
+'use strict';
+
+/* ================= 基础状态 ================= */
+var state = {
+  procs: [], q1: 2, q2: 4,
+  caseName: '案例1 · 任务同时到达',
+  algoKey: 'FCFS',            // FCFS | SJF | RRq1 | RRq2
+  metric: 'waiting',           // waiting | response | turnaround | finish
+  runs: null,                  // {FCFS,SJF,RRq1,RRq2}
+  prev: null,                   // 上一次运行的 {runs}
+  runSig: null,
+  stale: false,
+  conclusions: [],
+};
+window.__state = state;        // 便于调试与现场验收检查
+
+var PALETTE = ['#4a7dff','#ff7043','#2ecc71','#9b59b6','#f39c12','#1abc9c','#e74c3c','#3498db'];
+function color(pid) { return PALETTE[(pid - 1 + PALETTE.length) % PALETTE.length]; }
+function fmt(n) { return (Math.round(n * 100) / 100).toFixed(2); }
+
+var CASES = {
+  1: { name: '案例1 · 任务同时到达', q1: 2, q2: 4, procs: [
+    { id: 1, arrival: 0, burst: 5 },
+    { id: 2, arrival: 0, burst: 3 },
+    { id: 3, arrival: 0, burst: 2 },
+    { id: 4, arrival: 0, burst: 4 },
+  ]},
+  2: { name: '案例2 · 长短任务混合', q1: 2, q2: 4, procs: [
+    { id: 1, arrival: 0, burst: 9 },
+    { id: 2, arrival: 1, burst: 2 },
+    { id: 3, arrival: 2, burst: 2 },
+    { id: 4, arrival: 3, burst: 1 },
+  ]},
+  3: { name: '案例3 · 任务错时到达', q1: 2, q2: 4, procs: [
+    { id: 1, arrival: 0, burst: 6 },
+    { id: 2, arrival: 3, burst: 3 },
+    { id: 3, arrival: 5, burst: 2 },
+    { id: 4, arrival: 7, burst: 4 },
+  ]},
+  4: { name: '案例4 · 手算核对案例', q1: 2, q2: 3, procs: [
+    { id: 1, arrival: 0, burst: 5 },
+    { id: 2, arrival: 1, burst: 3 },
+    { id: 3, arrival: 2, burst: 4 },
+    { id: 4, arrival: 4, burst: 2 },
+  ]},
+};
+
+var METRICS = [
+  { key: 'waiting',    label: '等待时间' },
+  { key: 'response',   label: '响应时间' },
+  { key: 'turnaround', label: '周转时间' },
+  { key: 'finish',     label: '完成时间' },
+];
+
+function algoList(q1, q2) {
+  if (q1 === undefined) q1 = state.q1;
+  if (q2 === undefined) q2 = state.q2;
+  return [
+    { key: 'FCFS', label: 'FCFS' },
+    { key: 'SJF',  label: 'SJF' },
+    { key: 'RRq1', label: 'RR q₁（' + q1 + '）' },
+    { key: 'RRq2', label: 'RR q₂（' + q2 + '）' },
+  ];
+}
+/* 面包屑标签跟随输入框实时值，其余场合一律用运行时的 state 值 */
+function algoListLive() {
+  var q1 = parseInt(document.getElementById('q1').value, 10);
+  var q2 = parseInt(document.getElementById('q2').value, 10);
+  return algoList(Number.isInteger(q1) ? q1 : state.q1, Number.isInteger(q2) ? q2 : state.q2);
+}
+
+/* ================= 输入表 ================= */
+function addRow(data) {
+  var tbody = document.querySelector('#inputTable tbody');
+  var d = data || { id: nextPid(), arrival: 0, burst: 1 };
+  var tr = document.createElement('tr');
+  tr.innerHTML =
+    '<td>P<input type="number" class="pid narrow" min="1" step="1" value="' + d.id + '"></td>' +
+    '<td><input type="number" class="arr" min="0" step="1" value="' + d.arrival + '"></td>' +
+    '<td><input type="number" class="bur" min="1" step="1" value="' + d.burst + '"></td>' +
+    '<td class="row-actions"><button class="btn" onclick="this.closest(\'tr\').remove(); markStale()">删</button></td>';
+  tbody.appendChild(tr);
+}
+function nextPid() {
+  var rows = document.querySelectorAll('#inputTable tbody tr');
+  return rows.length + 1;
+}
+function loadCase(n) {
+  var c = CASES[n];
+  state.caseName = c.name;
+  state.q1 = c.q1 != null ? c.q1 : 2;
+  state.q2 = c.q2 != null ? c.q2 : 4;
+  document.getElementById('q1').value = state.q1;
+  document.getElementById('q2').value = state.q2;
+  document.querySelector('#inputTable tbody').innerHTML = '';
+  c.procs.forEach(function (p) { addRow(p); });
+  markStale();
+}
+function resetInput() {
+  state.q1 = 2; state.q2 = 4;
+  document.getElementById('q1').value = 2;
+  document.getElementById('q2').value = 4;
+  state.prev = null;
+  loadCase(1);
+  clearResult();
+  toast('已重置');
+}
+function readRowsRaw() {
+  return Array.prototype.map.call(document.querySelectorAll('#inputTable tbody tr'), function (tr) {
+    return {
+      id: parseInt(tr.querySelector('.pid').value, 10),
+      arrival: parseInt(tr.querySelector('.arr').value, 10),
+      burst: parseInt(tr.querySelector('.bur').value, 10),
+    };
+  });
+}
+function validate(procs, q1, q2) {
+  var errs = [];
+  if (!procs.length) errs.push('至少需要一个进程');
+  var ids = procs.map(function (p) { return p.id; });
+  procs.forEach(function (p, i) {
+    if (!Number.isInteger(p.id) || p.id < 1) errs.push('第' + (i + 1) + '行：进程编号需为正整数');
+    if (!Number.isInteger(p.arrival) || p.arrival < 0) errs.push('第' + (i + 1) + '行：到达时间需为非负整数');
+    if (!Number.isInteger(p.burst) || p.burst < 1) errs.push('第' + (i + 1) + '行：执行时长需为正整数');
+    if (p.arrival > 100 || p.burst > 100) errs.push('第' + (i + 1) + '行：超出课堂演示范围（到达≤100，时长≤100）');
+  });
+  var intIds = ids.filter(Number.isInteger);
+  if (new Set(intIds).size !== intIds.length) errs.push('进程编号不能重复');
+  if (!Number.isInteger(q1) || q1 < 1) errs.push('时间片 q₁ 需为正整数');
+  if (!Number.isInteger(q2) || q2 < 1) errs.push('时间片 q₂ 需为正整数');
+  return errs;
+}
+
+/* ================= 运行 ================= */
+function currentSig() {
+  return JSON.stringify({ procs: readRowsRaw(), q1: readQ('q1'), q2: readQ('q2') });
+}
+function readQ(id) { return parseInt(document.getElementById(id).value, 10); }
+function markStale() {
+  state.stale = state.runSig !== null && currentSig() !== state.runSig;
+  document.getElementById('staleBar').className = 'stalebar' + (state.stale ? ' show' : '');
+  updateAlgoPills();
+}
+function run(silent) {
+  var procs = readRowsRaw();
+  var q1 = readQ('q1'), q2 = readQ('q2');
+  var errs = validate(procs, q1, q2);
+  if (errs.length) {
+    document.getElementById('inputMsg').innerHTML = '<div class="warnbox">' + errs[0] + '</div>';
+    if (!silent) toast(errs[0], 'err');
+    return;
+  }
+  document.getElementById('inputMsg').innerHTML = '';
+  if (procs.length < 3 || procs.length > 6) {
+    document.getElementById('inputMsg').innerHTML =
+      '<div class="note" style="margin-top:8px">提示：任务书建议每例 3–6 个进程，当前 ' + procs.length + ' 个，结果仍可运行。</div>';
+    if (!silent) toast('提示：建议每例 3–6 个进程', 'warn');
+  }
+
+  state.procs = procs; state.q1 = q1; state.q2 = q2;
+  if (state.runs) state.prev = { runs: state.runs };
+  state.runs = {
+    FCFS: Scheduler.simulateFCFS(procs),
+    SJF:  Scheduler.simulateSJF(procs),
+    RRq1: Scheduler.simulateRR(procs, q1),
+    RRq2: Scheduler.simulateRR(procs, q2),
+  };
+  state.runSig = currentSig();
+  state.stale = false;
+  document.getElementById('staleBar').className = 'stalebar';   // 运行成功后收起提示条
+  state.conclusions = buildConclusions(state.runs, procs, q1, q2);
+  renderAll();
+  persist();
+  if (!silent) toast('运行完成');
+}
+
+/* ================= 渲染：Tab 切换 ================= */
+function switchTab(n) {
+  [1, 2, 3].forEach(function (i) {
+    document.getElementById('tab' + i).style.display = (i === n) ? '' : 'none';
+    document.getElementById('tabBtn' + i).className = 'pill' + (i === n ? ' active' : '');
+  });
+}
+function selectAlgo(key) { state.algoKey = key; renderTab1(); updateAlgoPills(); }
+function selectMetric(key) { state.metric = key; renderTab2(); updateMetricPills(); }
+function updateAlgoPills() {
+  var host = document.getElementById('algoPills');
+  if (!host) return;
+  host.innerHTML = '';
+  algoListLive().forEach(function (a) {
+    var b = document.createElement('button');
+    b.className = 'pill' + (state.algoKey === a.key ? ' active' : '');
+    b.textContent = a.label;
+    b.onclick = function () { selectAlgo(a.key); };
+    host.appendChild(b);
+  });
+}
+function updateMetricPills() {
+  var host = document.getElementById('metricPills');
+  if (!host) return;
+  host.innerHTML = '';
+  METRICS.forEach(function (m) {
+    var b = document.createElement('button');
+    b.className = 'pill' + (state.metric === m.key ? ' active' : '');
+    b.textContent = m.label;
+    b.onclick = function () { selectMetric(m.key); };
+    host.appendChild(b);
+  });
+}
+
+/* ================= 渲染：Tab1 调参运行 ================= */
+function algoLabelOf(key) {
+  var a = algoList().filter(function (x) { return x.key === key; })[0];
+  return a ? a.label : key;
+}
+
+function renderTab1() {
+  var host = document.getElementById('runResult');
+  if (!state.runs) {
+    host.innerHTML = '<div class="info-note">填写进程表并点击「运行」，这里会显示时间轨迹、逐进程指标与 RR 就绪队列轨迹。</div>';
+    return;
+  }
+  var key = state.algoKey;
+  var res = state.runs[key];
+  var m = res.metrics;
+
+  var html = '';
+  html += '<div class="gantt-label">时间轨迹（甘特图）· ' + algoLabelOf(key) + ' · 每格 1 个时间单位</div>';
+  html += '<div class="gantt-wrap"><div class="g-row" id="gRow"></div><div class="ruler" id="ruler"></div></div>';
+
+  html += '<div class="chips">' +
+    chip('平均响应', fmt(m.avgResponse)) + chip('平均周转', fmt(m.avgTurnaround)) +
+    chip('平均等待', fmt(m.avgWaiting)) + chip('最大等待', m.maxWaiting) +
+    chip('最后完成', m.makespan) + chip('上下文切换', contextSwitches(res.gantt) + ' 次') + '</div>';
+
+  html += '<h3>逐进程指标 · ' + algoLabelOf(key) + '</h3>';
+  html += metricsTable(res);
+
+  if (res.trace) {
+    html += '<h3>RR 就绪队列轨迹（逐时刻） · ' + algoLabelOf(key) + '</h3>';
+    html += '<div class="trace-wrap">' + traceTable(res.trace) + '</div>';
+    html += '<div class="muted" style="margin-top:4px">四步顺序：① 到期入队 → ② 到达入队 → ③ 按编号合并接队尾 → ④ 取队头运行一单位。快照记录于运行该时刻之前。</div>';
+  } else if (res.decisions) {
+    html += '<h3>调度决策轨迹（每个选择“为什么选它”） · FCFS / SJF</h3>';
+    html += '<div class="trace-wrap">' + decisionsTable(res.decisions) + '</div>';
+    html += '<div class="muted" style="margin-top:4px">决策依据：FCFS 队首（到达早者优先，到达相同按编号）；SJF 候选集中时长最短（相同取先到达，再按编号）。可与人工手算逐行对照。</div>';
+  } else {
+    html += '<h3>就绪队列轨迹</h3><div class="muted">未检测到轨迹数据（引擎文件缺失时回退）。</div>';
+  }
+
+  html += renderDelta(key);
+  host.innerHTML = html;
+  renderGantt(document.getElementById('gRow'), res.gantt);
+  renderRuler(document.getElementById('ruler'), res.gantt.length);
+}
+
+function chip(label, val) { return '<span class="chip">' + label + ' <b>' + val + '</b></span>'; }
+
+function metricsTable(res) {
+  var html = '<table><thead><tr><th>进程</th><th>到达</th><th>时长</th><th>首次运行</th><th>完成</th><th>响应</th><th>周转</th><th>等待</th></tr></thead><tbody>';
+  res.metrics.rows.forEach(function (r) {
+    html += '<tr><td><span class="dot" style="background:' + color(r.id) + '"></span>P' + r.id + '</td><td>' + r.arrival + '</td><td>' + r.burst +
+      '</td><td>' + r.firstRun + '</td><td>' + r.finish + '</td><td>' + r.response + '</td><td>' + r.turnaround + '</td><td>' + r.waiting + '</td></tr>';
+  });
+  html += '</tbody></table>';
+  return html;
+}
+
+function traceTable(trace) {
+  var html = '<table><thead><tr><th>t</th><th>到达</th><th>到期</th><th>运行</th><th>就绪队列（队首→队尾）</th></tr></thead><tbody>';
+  trace.forEach(function (tr) {
+    html += '<tr><td>' + tr.time + '</td>' +
+      '<td>' + (tr.arrived.length ? tr.arrived.map(function (i) { return 'P' + i; }).join(' ') : '—') + '</td>' +
+      '<td>' + (tr.expired.length ? tr.expired.map(function (i) { return 'P' + i; }).join(' ') : '—') + '</td>' +
+      '<td>' + (tr.runningPid === null ? '<span class="muted">空闲</span>' : '<b>P' + tr.runningPid + '</b>') + '</td>' +
+      '<td>' + (tr.ready.length ? tr.ready.map(function (i) { return 'P' + i; }).join(' → ') : '∅') + '</td></tr>';
+  });
+  return html + '</tbody></table>';
+}
+
+/* 成员二正式实现额外提供的调度决策轨迹（FCFS/SJF） */
+function decisionsTable(decisions) {
+  var html = '<table><thead><tr><th>时刻</th><th>动作</th><th>候选集</th><th>选中与依据</th></tr></thead><tbody>';
+  decisions.forEach(function (d) {
+    if (d.type === 'idle') {
+      html += '<tr><td>' + d.time + '</td><td><span class="muted">空闲</span></td><td>—</td><td class="left">' + d.note + '</td></tr>';
+    } else {
+      html += '<tr><td>' + d.time + '</td><td><b>运行</b></td><td>' +
+        (d.candidates && d.candidates.length ? d.candidates.map(function (i) { return 'P' + i; }).join(' ') : '—') +
+        '</td><td class="left">P' + d.chosen + '：' + d.reason + '</td></tr>';
+    }
+  });
+  return html + '</tbody></table>';
+}
+
+function renderGantt(el, gantt) {
+  el.innerHTML = '';
+  gantt.forEach(function (g) {
+    var c = document.createElement('div');
+    c.className = 'g-cell' + (g.pid === -1 ? ' idle' : '');
+    if (g.pid === -1) c.textContent = '–';
+    else { c.textContent = 'P' + g.pid; c.style.background = color(g.pid); }
+    el.appendChild(c);
+  });
+}
+function renderRuler(el, len) {
+  el.innerHTML = '';
+  var step = len <= 30 ? 1 : (len <= 60 ? 2 : 5);
+  for (var i = 0; i < len; i++) {
+    var d = document.createElement('div');
+    d.className = 'rcell';
+    d.textContent = (i % step === 0) ? i : '';
+    el.appendChild(d);
+  }
+  var last = document.createElement('div');
+  last.className = 'rcell'; last.style.borderLeft = 'none';
+  el.appendChild(last);
+}
+
+function contextSwitches(gantt) {
+  var sw = 0;
+  for (var i = 1; i < gantt.length; i++) {
+    if (gantt[i].pid !== gantt[i - 1].pid && gantt[i].pid !== -1) sw++;
+  }
+  return sw;
+}
+
+/* 与上次运行对比（调参演示 / 现场验收） */
+function renderDelta(key) {
+  var html = '<h3>与上次运行对比 · ' + algoLabelOf(key) + '</h3>';
+  if (!state.prev || !state.prev.runs || !state.prev.runs[key]) {
+    return html + '<div class="info-note">再次修改参数并<b>重新运行</b>后，这里会逐进程列出调参前后的变化。<br>' +
+      '现场验收玩法：改一个<b>到达时间</b>或<b>时间片</b> → 先口头预测执行次序与指标变化 → 运行 → 在下表核对。</div>';
+  }
+  var oldRows = state.prev.runs[key].metrics.rows;
+  var newRows = state.runs[key].metrics.rows;
+  html += '<table><thead><tr><th>进程</th><th>首次运行</th><th>完成</th><th>等待</th></tr></thead><tbody>';
+  newRows.forEach(function (nr) {
+    var or_ = oldRows.filter(function (r) { return r.id === nr.id; })[0];
+    if (!or_) { html += '<tr><td>P' + nr.id + '</td><td colspan="3" class="muted">上次无此进程</td></tr>'; return; }
+    html += '<tr><td>P' + nr.id + '</td>' + dcell(or_.firstRun, nr.firstRun) + dcell(or_.finish, nr.finish) + dcell(or_.waiting, nr.waiting) + '</tr>';
+  });
+  html += '</tbody></table>';
+  html += '<div class="muted" style="margin-top:4px">▼ 减少（绿）= 该指标变好；▲ 增加（红）= 变差。数值均为 上次 → 本次。</div>';
+  return html;
+}
+function dcell(o, n) {
+  if (n < o) return '<td style="color:#1a7f4b">' + o + ' → ' + n + ' ▼</td>';
+  if (n > o) return '<td style="color:#c2571c">' + o + ' → ' + n + ' ▲</td>';
+  return '<td class="muted">' + o + ' → ' + n + ' ＝</td>';
+}
+
+/* ================= 渲染：Tab2 逐进程对照 ================= */
+function renderTab2() {
+  if (!state.runs) {
+    document.getElementById('matrixArea').innerHTML = '<div class="info-note">先在上方「运行」，再查看逐进程对照。</div>';
+    document.getElementById('summaryArea').innerHTML = '';
+    document.getElementById('autoNotes').innerHTML = '';
+    return;
+  }
+  var algos = algoList();
+  var mkey = state.metric;
+  var mlabel = METRICS.filter(function (m) { return m.key === mkey; })[0].label;
+
+  var html = '<div class="legend">同一输入下四种算法的<b>' + mlabel + '</b>逐进程对比：' +
+    '<span class="dot" style="background:#e8f7ee;border:1px solid #1a7f4b"></span>该进程最优　' +
+    '<span class="dot" style="background:#fdeee6;border:1px solid #c2571c"></span>该进程最差（数值越小越好）</div>';
+  html += '<table><thead><tr><th>进程</th><th>到达</th><th>时长</th>';
+  algos.forEach(function (a) { html += '<th>' + a.label + '</th>'; });
+  html += '</tr></thead><tbody>';
+  state.runs.FCFS.metrics.rows.forEach(function (row) {
+    var vals = algos.map(function (a) {
+      var r = state.runs[a.key].metrics.rows.filter(function (x) { return x.id === row.id; })[0];
+      return { key: a.key, v: r[mkey] };
+    });
+    var min = Math.min.apply(null, vals.map(function (v) { return v.v; }));
+    var max = Math.max.apply(null, vals.map(function (v) { return v.v; }));
+    html += '<tr><td><span class="dot" style="background:' + color(row.id) + '"></span>P' + row.id + '</td><td>' + row.arrival + '</td><td>' + row.burst + '</td>';
+    vals.forEach(function (v) {
+      var cls = (min === max) ? '' : (v.v === min ? 'best' : (v.v === max ? 'worst' : ''));
+      html += '<td data-algo="' + v.key + '" class="' + cls + '">' + v.v + '</td>';
+    });
+    html += '</tr>';
+  });
+  html += '</tbody></table>';
+  document.getElementById('matrixArea').innerHTML = html;
+
+  // 汇总对比
+  var s = '<table><thead><tr><th>算法</th><th>平均响应</th><th>平均周转</th><th>平均等待</th><th>最大等待</th><th>最后完成</th><th>切换次数</th></tr></thead><tbody>';
+  algos.forEach(function (a) {
+    var mm = state.runs[a.key].metrics;
+    s += '<tr><td><b>' + a.label + '</b></td><td>' + fmt(mm.avgResponse) + '</td><td>' + fmt(mm.avgTurnaround) +
+      '</td><td>' + fmt(mm.avgWaiting) + '</td><td>' + mm.maxWaiting + '</td><td>' + mm.makespan +
+      '</td><td>' + contextSwitches(state.runs[a.key].gantt) + '</td></tr>';
+  });
+  s += '</tbody></table>';
+  document.getElementById('summaryArea').innerHTML = s;
+
+  // 自动发现（取与逐进程直接相关的结论：两两对照 + 指标联动）
+  var notes = state.conclusions.filter(function (c) { return c.tag === 'pairwise' || c.tag === 'resp-turn'; });
+  var nHtml = '';
+  if (notes.length) {
+    notes.forEach(function (c) {
+      nHtml += '<div class="concl-item"><svg class="ic" viewBox="0 0 24 24" style="color:#f39c12;vertical-align:-2px"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> ' + c.text + '</div>';
+    });
+  } else {
+    nHtml = '<div class="info-note">本次运行没有产生“平均改善但个体变差”的对照，请切换指标或更换负载再看。</div>';
+  }
+  document.getElementById('autoNotes').innerHTML = nHtml;
+}
+
+/* ================= 结论生成 ================= */
+function buildConclusions(runs, procs, q1, q2) {
+  var list = [];
+  var algos = [
+    { key: 'FCFS', label: 'FCFS' },
+    { key: 'SJF',  label: 'SJF' },
+    { key: 'RRq1', label: 'RR(q=' + q1 + ')' },
+    { key: 'RRq2', label: 'RR(q=' + q2 + ')' },
+  ];
+  var rowOf = function (key, id) {
+    return runs[key].metrics.rows.filter(function (r) { return r.id === id; })[0];
+  };
+  var info = algos.map(function (a) { return { key: a.key, label: a.label, m: runs[a.key].metrics }; });
+
+  // C类1：平均好 ≠ 人人好（等待时间，全部两两对照，聚合为一条）
+  function uniq(arr) { return Array.from(new Set(arr)); }
+  var pairs = [];
+  for (var i = 0; i < info.length; i++) {
+    for (var j = 0; j < info.length; j++) {
+      if (i === j) continue;
+      var X = info[i], Y = info[j];
+      if (X.m.avgWaiting >= Y.m.avgWaiting) continue;   // 只看 X 平均严格更优的方向
+      var worse = [];
+      procs.forEach(function (p) {
+        var wx = rowOf(X.key, p.id).waiting;
+        var wy = rowOf(Y.key, p.id).waiting;
+        if (wx > wy) worse.push('P' + p.id + '（' + wy + '→' + wx + '）');
+      });
+      if (worse.length) pairs.push({ X: X, Y: Y, worse: worse, gap: Y.m.avgWaiting - X.m.avgWaiting });
+    }
+  }
+  var byAvg = info.slice().sort(function (a, b) { return a.m.avgWaiting - b.m.avgWaiting; });
+  var best = byAvg[0];
+  if (pairs.length) {
+    pairs.sort(function (a, b) { return b.gap - a.gap; });
+    var lines = pairs.map(function (pr) {
+      return pr.X.label + '（' + fmt(pr.X.m.avgWaiting) + '）平均优于 ' + pr.Y.label + '（' + fmt(pr.Y.m.avgWaiting) + '），但 ' + pr.worse.join('、') + ' 的等待反而更长';
+    });
+    var involved = [];
+    pairs.forEach(function (pr) { involved.push(pr.X.key, pr.Y.key); });
+    list.push({
+      tag: 'pairwise',
+      text: '「平均改善 ≠ 人人改善」——本案例共 ' + pairs.length + ' 组对照支持该判断：' + lines.join('；') + '。平均值的改善不代表每个进程都得到更好的服务。',
+      algos: uniq(involved),
+    });
+  } else {
+    list.push({
+      tag: 'pairwise',
+      text: '本案例中未出现“平均更优但个体更差”的对照（平均等待最短的 ' + best.label + '（' + fmt(best.m.avgWaiting) + '）在所有进程上都不劣于其他算法）；这只说明本输入下如此，不能推广为普遍结论，需换负载继续检验。',
+      algos: [best.key],
+    });
+  }
+
+  // C类2：指标联动（响应 vs 周转）
+  var bestResp = info.slice().sort(function (a, b) { return a.m.avgResponse - b.m.avgResponse; })[0];
+  var bestTurn = info.slice().sort(function (a, b) { return a.m.avgTurnaround - b.m.avgTurnaround; })[0];
+  if (bestResp.key !== bestTurn.key) {
+    list.push({
+      tag: 'resp-turn',
+      text: bestResp.label + ' 的平均响应最快（' + fmt(bestResp.m.avgResponse) + '），' + bestTurn.label +
+        ' 的平均周转最短（' + fmt(bestTurn.m.avgTurnaround) + '）——改善一个指标可能以另一个指标变差为代价：本案例中两个“最优”由不同算法取得。',
+      algos: [bestResp.key, bestTurn.key],
+    });
+  } else {
+    list.push({
+      tag: 'resp-turn',
+      text: '本案例中，平均响应最快与平均周转最短集中于同一算法（' + bestResp.label + '），未构成指标取舍的证据；换负载后未必如此。',
+      algos: [bestResp.key],
+    });
+  }
+
+  // C类3：RR 两个时间片（方向按数值增减描述，避免标反）
+  if (q1 !== q2) {
+    var a = runs.RRq1.metrics, b = runs.RRq2.metrics;
+    var dirWord = q1 < q2 ? '增大到' : '减小到';
+    var swA = contextSwitches(runs.RRq1.gantt), swB = contextSwitches(runs.RRq2.gantt);
+    var respDelta = b.avgResponse - a.avgResponse;
+    var respDir = respDelta > 0 ? '更慢（首次响应推迟）' : (respDelta < 0 ? '更快（首次响应提前）' : '持平');
+    var turnDelta = b.avgTurnaround - a.avgTurnaround;
+    var turnDir = turnDelta > 0 ? '更长' : (turnDelta < 0 ? '更短' : '持平');
+    list.push({
+      tag: 'quantum',
+      text: 'RR 时间片从 q=' + q1 + ' ' + dirWord + ' q=' + q2 + '：平均响应 ' + fmt(a.avgResponse) + ' → ' + fmt(b.avgResponse) +
+        '（' + respDir + '），平均周转 ' + fmt(a.avgTurnaround) + ' → ' + fmt(b.avgTurnaround) + '（' + turnDir +
+        '），上下文切换 ' + swA + ' → ' + swB + ' 次。时间片小则进程更早获得 CPU（首次响应快）但被切分更碎；该趋势仅在本输入下成立，逐进程变化请看「逐进程对照」。',
+      algos: ['RRq1', 'RRq2'],
+    });
+  } else {
+    list.push({ tag: 'quantum', text: '当前两个时间片相同（q=' + q1 + '），无法比较时间片影响；请把 q₁、q₂ 设为不同值。', algos: ['RRq1', 'RRq2'] });
+  }
+
+  // C类4：平均 vs 最差个体（最大等待）
+  var bestMax = info.slice().sort(function (x, y) { return x.m.maxWaiting - y.m.maxWaiting; })[0];
+  if (bestMax.key !== best.key) {
+    list.push({
+      tag: 'maxwait',
+      text: '平均等待最短的是 ' + best.label + '（' + fmt(best.m.avgWaiting) + '），而最大等待最小的是 ' + bestMax.label +
+        '（' + bestMax.m.maxWaiting + '）——“平均好”与“最差个体好”未必同时成立，长任务可能付出更多等待。',
+      algos: [best.key, bestMax.key],
+    });
+  }
+  return list;
+}
+
+/* ================= 渲染：Tab3 结论与证据 ================= */
+function renderTab3() {
+  var host = document.getElementById('conclArea');
+  if (!state.runs || !state.conclusions.length) {
+    host.innerHTML = '<div class="info-note">先「运行」，结论将按当前输入自动生成，并逐条挂上对照证据入口。</div>';
+    document.getElementById('evidenceBox').textContent = '';
+    return;
+  }
+  var html = '';
+  state.conclusions.forEach(function (c, i) {
+    html += '<div class="concl-item"><span class="cno">C' + (i + 1) + '</span>' + c.text +
+      '<div class="concl-actions"><a onclick="viewEvidence(' + i + ')">查看对照证据</a>' +
+      '<a class="copylink" onclick="copyConclusion(' + i + ')">复制本条</a></div></div>';
+  });
+  host.innerHTML = html;
+  document.getElementById('evidenceBox').textContent = buildEvidenceText();
+}
+
+function viewEvidence(i) {
+  var c = state.conclusions[i];
+  switchTab(2);
+  var keys = c.algos;
+  setTimeout(function () {
+    document.querySelectorAll('#matrixArea td[data-algo]').forEach(function (td) {
+      if (keys.indexOf(td.getAttribute('data-algo')) >= 0) {
+        td.classList.remove('flash');
+        void td.offsetWidth;
+        td.classList.add('flash');
+      }
+    });
+  }, 60);
+}
+function copyConclusion(i) {
+  var c = state.conclusions[i];
+  copyText('C' + (i + 1) + '：' + c.text + '（案例：' + state.caseName + '；输入：' + procsStr() + '；RR时间片 q₁=' + state.q1 + ' q₂=' + state.q2 + '）');
+}
+function procsStr() {
+  return state.procs.map(function (p) { return 'P' + p.id + '(到达' + p.arrival + ',时长' + p.burst + ')'; }).join(' ');
+}
+
+function buildEvidenceText() {
+  var algos = algoList();
+  var lines = [];
+  lines.push('【题目一 · 进程调度策略比较与验证 —— 逐进程对照证据】');
+  lines.push('案例：' + state.caseName);
+  lines.push('输入：' + procsStr());
+  lines.push('RR 时间片：q₁=' + state.q1 + '，q₂=' + state.q2);
+  lines.push('口径：响应=首次运行−到达；周转=完成−到达；等待=周转−执行时长');
+  lines.push('');
+  lines.push('—— 甘特轨迹（每格 1 个时间单位，- 为空闲）——');
+  algos.forEach(function (a) {
+    lines.push(a.label + '：' + Scheduler.ganttToString(state.runs[a.key].gantt));
+  });
+  lines.push('');
+  lines.push('—— 逐进程等待时间 ——');
+  lines.push('进程  ' + algos.map(function (a) { return a.label.replace(/（.*/, '').padEnd(8, ' '); }).join(''));
+  state.runs.FCFS.metrics.rows.forEach(function (row) {
+    var vals = algos.map(function (a) {
+      var r = state.runs[a.key].metrics.rows.filter(function (x) { return x.id === row.id; })[0];
+      return String(r.waiting);
+    });
+    lines.push('P' + row.id + '    ' + vals.map(function (v) { return v.padEnd(8, ' '); }).join(''));
+  });
+  lines.push('');
+  lines.push('—— 汇总 ——');
+  algos.forEach(function (a) {
+    var m = state.runs[a.key].metrics;
+    lines.push(a.label + '：平均响应 ' + fmt(m.avgResponse) + ' / 平均周转 ' + fmt(m.avgTurnaround) +
+      ' / 平均等待 ' + fmt(m.avgWaiting) + ' / 最大等待 ' + m.maxWaiting + ' / 最后完成 ' + m.makespan +
+      ' / 切换 ' + contextSwitches(state.runs[a.key].gantt) + ' 次');
+  });
+  lines.push('');
+  lines.push('—— 自动结论 ——');
+  state.conclusions.forEach(function (c, i) { lines.push('C' + (i + 1) + ' ' + c.text); });
+  lines.push('');
+  lines.push('生成：' + new Date().toLocaleString() + '（调度引擎 rr_engine.js / fcfs_sjf_engine.js；页面内自动生成）');
+  return lines.join('\n');
+}
+
+function buildExportJSON() {
+  var algos = algoList();
+  var runsOut = {};
+  algos.forEach(function (a) {
+    var r = state.runs[a.key];
+    runsOut[a.label] = {
+      gantt: Scheduler.ganttToString(r.gantt),
+      perProcess: r.metrics.rows,
+      summary: {
+        avgResponse: r.metrics.avgResponse, avgTurnaround: r.metrics.avgTurnaround,
+        avgWaiting: r.metrics.avgWaiting, maxWaiting: r.metrics.maxWaiting,
+        makespan: r.metrics.makespan, contextSwitches: contextSwitches(r.gantt),
+      },
+    };
+  });
+  return {
+    title: '题目一 进程调度策略的比较与验证 · 实验证据',
+    case: state.caseName,
+    input: { processes: state.procs, rrQuantum: [state.q1, state.q2] },
+    runs: runsOut,
+    conclusions: state.conclusions.map(function (c, i) { return 'C' + (i + 1) + ' ' + c.text; }),
+    generatedAt: new Date().toISOString(),
+    engine: 'rr_engine.js / fcfs_sjf_engine.js · 页面内自动生成',
+  };
+}
+
+/* ================= 保存 / 导出 ================= */
+function persist() {
+  try {
+    localStorage.setItem('sched_demo_v1', JSON.stringify({
+      procs: state.procs, q1: state.q1, q2: state.q2, caseName: state.caseName,
+      algoKey: state.algoKey, metric: state.metric,
+    }));
+  } catch (e) { /* file:// 下不可用时忽略 */ }
+}
+function restore() {
+  try {
+    var raw = localStorage.getItem('sched_demo_v1');
+    if (!raw) return false;
+    var s = JSON.parse(raw);
+    if (!s || !s.procs || !s.procs.length) return false;
+    document.querySelector('#inputTable tbody').innerHTML = '';
+    s.procs.forEach(function (p) { addRow(p); });
+    document.getElementById('q1').value = s.q1;
+    document.getElementById('q2').value = s.q2;
+    state.caseName = s.caseName || '自定义输入';
+    state.algoKey = s.algoKey || 'FCFS';
+    state.metric = s.metric || 'waiting';
+    return true;
+  } catch (e) { return false; }
+}
+function saveState() {
+  if (!state.runs) { run(); if (!state.runs) { toast('请先正确填写输入', 'err'); return; } }
+  persist();
+  openExport();
+}
+function openExport() {
+  if (!state.runs) { toast('请先运行', 'err'); return; }
+  document.getElementById('exportPreview').textContent = JSON.stringify(buildExportJSON(), null, 2);
+  document.getElementById('exportModal').classList.remove('hidden');
+}
+function closeModal() { document.getElementById('exportModal').classList.add('hidden'); }
+function downloadExport() {
+  var data = JSON.stringify(buildExportJSON(), null, 2);
+  var safe = state.caseName.replace(/[^\w\u4e00-\u9fa5]+/g, '_');
+  var ts = new Date().toISOString().slice(0, 14).replace(/[^0-9]/g, '');
+  var blob = new Blob([data], { type: 'application/json' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '调度实验证据_' + safe + '_' + ts + '.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast('已下载 JSON（含输入、四组运行结果与结论）');
+}
+function copyExport() { copyText(document.getElementById('exportPreview').textContent); }
+function copyEvidenceText() { copyText(buildEvidenceText()); }
+
+function copyText(str) {
+  function fallback() {
+    var ta = document.createElement('textarea');
+    ta.value = str; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast('已复制'); } catch (e) { toast('复制失败，请手动选择文本', 'err'); }
+    document.body.removeChild(ta);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(str).then(function () { toast('已复制'); }, fallback);
+  } else fallback();
+}
+
+/* ================= 工具 ================= */
+var toastTimer = null;
+function toast(msg, type) {
+  var t = document.getElementById('toast');
+  t.textContent = msg;
+  t.style.background = (type === 'err') ? 'rgba(180,50,50,0.92)' : (type === 'warn') ? 'rgba(190,130,20,0.95)' : 'rgba(35,42,54,0.92)';
+  t.className = 'show';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.className = ''; }, 2200);
+}
+function clearResult() {
+  state.runs = null; state.runSig = null; state.stale = false; state.prev = null;
+  document.getElementById('staleBar').className = 'stalebar';
+  renderAll();
+}
+function renderAll() { renderTab1(); renderTab2(); renderTab3(); updateAlgoPills(); updateMetricPills(); }
+
+/* ================= 初始化 ================= */
+document.getElementById('inputTable').addEventListener('input', markStale);
+document.getElementById('q1').addEventListener('input', markStale);
+document.getElementById('q2').addEventListener('input', markStale);
+document.getElementById('exportModal').addEventListener('click', function (e) { if (e.target === this) closeModal(); });
+
+(function init() {
+  var restored = restore();
+  if (!restored) loadCase(1);
+  run(true);            // 打开页面即出结果，便于课堂投屏
+  renderAll();
+})();
+</script>
+</body>
+</html>
